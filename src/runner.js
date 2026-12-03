@@ -57,7 +57,7 @@ export class Runner {
 
     const context = { fileList: files.map((f) => ({ file: f.path, additions: 0, deletions: 0 })) };
     const answer = await reviewDiff(text, {
-      llmBase: this.config.llmBase,
+      llmBases: this.config.llmBases,
       context,
       model: this.config.llmModel,
       systemPrompt: this.config.systemPrompt,
@@ -65,13 +65,13 @@ export class Runner {
       maxTokens: this.config.llmMaxTokens,
       temperature: this.config.llmTemperature,
       timeoutMs: this.config.llmTimeoutMs,
-      thinking: this.config.llmThinking,
+      onProgress: (p) => log(`${repo}#${number}: the model is thinking (${p.reasoningChars} characters)`),
     });
 
     const parsed = parseReview(answer.text);
     const { placed, loose } = placeFindings(parsed.findings, files);
 
-    log(`${repo}#${number}: ${placed.length} inline, ${loose.length} loose, ${answer.usage?.total_tokens ?? '?'} tokens`);
+    log(`${repo}#${number}: ${placed.length} inline, ${loose.length} loose, ${answer.reasoningChars} characters of thinking`);
 
     if (this.config.dryRun) {
       log('DRY RUN: not posting');

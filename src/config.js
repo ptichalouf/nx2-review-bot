@@ -49,16 +49,19 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
 
-  // the model
-  llmBase: process.env.LLM_BASE ?? 'http://192.168.1.15:8000/v1',
+  // The model. Several may be given, separated by commas: the first that answers wins,
+  // so one dead machine does not stop the bot.
+  llmBases: (process.env.LLM_BASES ?? process.env.LLM_BASE ?? 'http://192.168.1.59:8000/v1')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   llmModel: process.env.LLM_MODEL ?? 'ornith-1.5-122b-uncensored',
-  // the model reasons before answering; a small cap makes it stop inside the reasoning
-  llmMaxTokens: int('LLM_MAX_TOKENS', 4096),
+  // The model reasons before it answers, and on a real diff that reasoning is thousands
+  // of characters. The budget has to hold the reasoning and the answer both: with 4096
+  // the reasoning took all of it and the answer never came.
+  llmMaxTokens: int('LLM_MAX_TOKENS', 32768),
   llmTemperature: Number.parseFloat(process.env.LLM_TEMPERATURE ?? '0.2'),
-  llmTimeoutMs: int('LLM_TIMEOUT_MS', 300000),
-  // the model reasons before it answers; on a long diff that reasoning can eat the whole
-  // budget and leave no answer. Off by default, so a review is quick and lands.
-  llmThinking: (process.env.LLM_THINKING ?? '0') !== '0',
+  llmTimeoutMs: int('LLM_TIMEOUT_MS', 900000),
 
   // how the run works
   pollSeconds: int('POLL_SECONDS', 300),

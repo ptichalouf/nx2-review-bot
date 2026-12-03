@@ -3,13 +3,34 @@
 /**
  * Ask the model for a review of a diff.
  *
- * The model reasons before it answers, so the answer arrives in `content` only once it
- * has room to finish; a small cap leaves it stuck inside its reasoning. We ask for a
- * good amount of room and treat a missing answer as a failure rather than guessing.
+ * Three things matter here, and each one cost a failure before it was right:
+ *
+ * - The model reasons before it answers. On a real diff that reasoning is thousands of
+ *   characters, so the token budget has to be big enough to hold both the reasoning and
+ *   the answer. A budget of 4096 was not: the reasoning ate it, the answer never came,
+ *   and the call ended with `finish_reason: length` and nothing to read.
+ *
+ * - The call is streamed. A non-streamed request holds the connection open for the whole
+ *   reasoning, which is longer than the socket timeout, so it died with a reset socket
+ *   instead of an answer. Streaming keeps the connection alive and lets us see progress.
+ *
+ * - The model is asked for JSON only. If it answers in prose or wraps the JSON in a code
+ *   fence, the JSON is dug out of it. If there is no JSON at all, that is a failure, not
+ *   something to guess at: a review we cannot read is not a review we post.
  */
-export async function reviewDiff(diff, { llmBase, context, model, systemPrompt, userPrompt, maxTokens, temperature, timeoutMs, thinking, signal }) {
+export async function reviewDiff(diff, {
+  llmBases,
+  context,
+  model,
+  systemPrompt,
+  userPrompt,
+  maxTokens,
+  temperature,
+  timeoutMs,
+  signal,
+  onProgress,
+}) {
   const user = userPrompt.replace('{{DIFF}}', diff).replace('{{CONTEXT}}', contextBlock(context));
-
   const payload = {
     model,
     messages: [
@@ -18,14 +39,22 @@ export async function reviewDiff(diff, { llmBase, context, model, systemPrompt, 
     ],
     max_tokens: maxTokens,
     temperature,
-    stream: false,
+    stream: true,
   };
-  // The model reasons before it answers, and on a long diff that reasoning can eat the
-  // whole token budget and leave no answer at all. Turning it off makes the review
-  // quick and reliable; it is what the bot runs with.
-  if (thinking === false) payload.chat_template_kwargs = { enable_thinking: false };
 
-  const res = await fetch(`${llmBase}/chat/completions`, {
+  const errors = [];
+  for (const base of llmBases) {
+    try {
+      return await reviewOn(base, payload, { timeoutMs, signal, onProgress });
+    } catch (e) {
+      errors.push(`${base}: ${e.message}`);
+    }
+  }
+  throw new Error(`no model answered. ${errors.join(' | ')}`);
+}
+
+async function reviewOn(base, payload, { timeoutMs, signal, onProgress }) {
+  const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),
@@ -36,14 +65,53 @@ export async function reviewDiff(diff, { llmBase, context, model, systemPrompt, 
     const detail = (await res.text()).slice(0, 400);
     throw new Error(`llm ${res.status} ${detail}`);
   }
-  const body = await res.json();
-  const choice = body?.choices?.[0];
-  const text = choice?.message?.content ?? '';
-  const finish = choice?.finish_reason ?? '?';
-  if (!text.trim()) {
-    throw new Error(`llm returned no answer (finish_reason=${finish})`);
+
+  const { content, reasoning, finish } = await readStream(res, onProgress);
+  if (!content.trim()) {
+    throw new Error(`the model wrote ${reasoning.length} characters of reasoning and no answer (finish_reason=${finish})`);
   }
-  return { text, finish, usage: body?.usage ?? null };
+  return { text: content, finish, reasoningChars: reasoning.length };
+}
+
+/** Read a streamed completion, and count the reasoning apart from the answer. */
+async function readStream(res, onProgress) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let content = '';
+  let reasoning = '';
+  let finish = '?';
+  let lastReport = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      const data = line.slice(6).trim();
+      if (data === '[DONE]') continue;
+      let chunk;
+      try {
+        chunk = JSON.parse(data);
+      } catch {
+        continue;
+      }
+      const choice = chunk.choices?.[0];
+      if (!choice) continue;
+      const delta = choice.delta ?? {};
+      if (delta.reasoning) reasoning += delta.reasoning;
+      if (delta.content) content += delta.content;
+      if (choice.finish_reason) finish = choice.finish_reason;
+      if (onProgress && reasoning.length - lastReport > 2000) {
+        lastReport = reasoning.length;
+        onProgress({ reasoningChars: reasoning.length, contentChars: content.length });
+      }
+    }
+  }
+  return { content, reasoning, finish };
 }
 
 function contextBlock(context) {
