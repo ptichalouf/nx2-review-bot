@@ -7,8 +7,7 @@ FROM node:22-alpine
 ENV NODE_ENV=production \
     BOT_DIR=/app \
     ENV_TOKEN_FILE=/run/secrets/gh_token \
-    LLM_THINKING=0 \
-    LLM_MAX_TOKENS=4096 \
+    LLM_MAX_TOKENS=32768 \
     POLL_SECONDS=300 \
     DRY_RUN=1
 
