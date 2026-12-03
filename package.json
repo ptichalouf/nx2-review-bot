@@ -1,0 +1,15 @@
+{
+  "name": "nx2-review-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reviews pull requests on the nx2-flow family with a local model, and comments inline. Never merges, never pushes.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "once": "node src/index.js --once",
+    "test": "node --test test/"
+  }
+}
