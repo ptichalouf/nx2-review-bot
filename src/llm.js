@@ -1,4 +1,4 @@
-// The model call: a chat completion against a local vLLM, and the JSON out of it.
+// The model call: a chat completion against a model endpoint, and the JSON out of it.
 
 /**
  * Ask the model for a review of a diff.
@@ -20,6 +20,8 @@
  */
 export async function reviewDiff(diff, {
   llmBases,
+  apiKey,
+  apiKeyBase,
   context,
   model,
   systemPrompt,
@@ -30,6 +32,10 @@ export async function reviewDiff(diff, {
   signal,
   onProgress,
 }) {
+  if (apiKey && !/^[A-Za-z0-9._~+/-]+=*$/.test(apiKey)) {
+    throw new Error('invalid model API key format');
+  }
+
   const user = userPrompt.replace('{{DIFF}}', diff).replace('{{CONTEXT}}', contextBlock(context));
   const payload = {
     model,
@@ -45,25 +51,31 @@ export async function reviewDiff(diff, {
   const errors = [];
   for (const base of llmBases) {
     try {
-      return await reviewOn(base, payload, { timeoutMs, signal, onProgress });
+      const credential = base === apiKeyBase && base.startsWith('https://') ? apiKey : undefined;
+      return await reviewOn(base, payload, { apiKey: credential, timeoutMs, signal, onProgress });
     } catch (e) {
-      errors.push(`${base}: ${e.message}`);
+      const message = apiKey ? e.message.replaceAll(apiKey, '[redacted]') : e.message;
+      errors.push(`${base}: ${message}`);
     }
   }
   throw new Error(`no model answered. ${errors.join(' | ')}`);
 }
 
-async function reviewOn(base, payload, { timeoutMs, signal, onProgress }) {
+async function reviewOn(base, payload, { apiKey, timeoutMs, signal, onProgress }) {
+  const headers = { 'content-type': 'application/json' };
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
   const res = await fetch(`${base}/chat/completions`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers,
     body: JSON.stringify(payload),
     signal: signal ?? AbortSignal.timeout(timeoutMs),
   });
 
   if (!res.ok) {
-    const detail = (await res.text()).slice(0, 400);
-    throw new Error(`llm ${res.status} ${detail}`);
+    const body = await res.text();
+    const detail = apiKey ? body.replaceAll(apiKey, '[redacted]') : body;
+    throw new Error(`llm ${res.status} ${detail.slice(0, 400)}`);
   }
 
   const { content, reasoning, finish } = await readStream(res, onProgress);

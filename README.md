@@ -24,9 +24,8 @@ a pull request opens (or gets a new commit)
   -> it posts them, as one review with inline comments
 ```
 
-The model is a local vLLM on one of our own machines. The code never leaves the
-network it runs on: the bot asks for a diff over HTTPS and posts a comment over
-HTTPS. The model itself sees only the diff text.
+The default endpoint routes requests to local models through OmniRoute. The bot
+can also call a local vLLM endpoint directly.
 
 ## Running it
 
@@ -36,8 +35,7 @@ client are `fetch` calls.
 ```sh
 GH_TOKEN=... \
 GH_REPOS="owner/name,owner/other" \
-LLM_BASE="http://192.168.1.15:8000/v1" \
-LLM_MODEL="ornith-1.5-122b-uncensored" \
+LLM_API_KEY_FILE=/run/secrets/llm_api_key \
 node src/index.js            # keeps going, one pass every POLL_SECONDS
 ```
 
@@ -51,10 +49,12 @@ does.
 | `GH_TOKEN` | — | the GitHub token. It needs read on the pull requests, and write to comment |
 | `GH_REPOS` | — | the repositories to watch, `owner/name` separated by commas |
 | `GH_API_BASE` | `https://api.github.com` | for a GitHub Enterprise |
-| `LLM_BASE` | `http://192.168.1.15:8000/v1` | where the model is |
-| `LLM_MODEL` | `ornith-1.5-122b-uncensored` | which model to ask |
-| `LLM_THINKING` | `0` | the model reasons before it answers; on a long diff that can eat the whole budget and leave no answer. Off by default |
-| `LLM_MAX_TOKENS` | `4096` | how much room the answer gets |
+| `LLM_BASES` | `https://omniroute.ac-creation.com/v1` | comma-separated endpoints. `LLM_BASE` is the single-endpoint fallback |
+| `LLM_MODEL` | `AC-local-code` | model or combo. Set the served model name for a direct endpoint |
+| `LLM_API_KEY_FILE` | `/run/secrets/llm_api_key` | file containing the bearer key |
+| `LLM_API_KEY` | empty | used if the key file does not exist |
+| `LLM_API_KEY_BASE` | `https://omniroute.ac-creation.com/v1` | the HTTPS endpoint in `LLM_BASES` that receives the bearer key |
+| `LLM_MAX_TOKENS` | `32768` | combined budget for reasoning and the answer |
 | `LLM_TEMPERATURE` | `0.2` | |
 | `LLM_TIMEOUT_MS` | `300000` | |
 | `MAX_DIFF_BYTES` | `120000` | a diff bigger than this is cut |
@@ -83,7 +83,7 @@ and swapped in, so a crash leaves the previous one whole.
 ## Tests
 
 ```sh
-node --test "test/*.test.js"
+node --test test/*.test.js
 ```
 
 The tests cover the diff reader, the finding placer, the reading of the model's
