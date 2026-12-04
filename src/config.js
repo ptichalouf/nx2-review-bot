@@ -1,5 +1,19 @@
 // Configuration, read from the environment. Nothing secret lives in the source tree:
-// the token is read at call time (the same rule the rest of the fleet follows).
+// credentials are loaded at startup.
+
+import { readFileSync } from 'node:fs';
+
+const defaultLlmBase = 'https://omniroute.ac-creation.com/v1';
+
+function readLlmApiKey() {
+  const file = process.env.LLM_API_KEY_FILE ?? '/run/secrets/llm_api_key';
+  try {
+    return readFileSync(file, 'utf8').trim();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return process.env.LLM_API_KEY ?? '';
+  }
+}
 
 const int = (name, fallback) => {
   const raw = process.env[name];
@@ -51,11 +65,13 @@ export const config = {
 
   // The model. Several may be given, separated by commas: the first that answers wins,
   // so one dead machine does not stop the bot.
-  llmBases: (process.env.LLM_BASES ?? process.env.LLM_BASE ?? 'http://192.168.1.59:8000/v1')
+  llmBases: (process.env.LLM_BASES ?? process.env.LLM_BASE ?? defaultLlmBase)
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean),
-  llmModel: process.env.LLM_MODEL ?? 'ornith-1.5-122b-uncensored',
+  llmModel: process.env.LLM_MODEL ?? 'AC-local-code',
+  llmApiKey: readLlmApiKey(),
+  llmApiKeyBase: process.env.LLM_API_KEY_BASE ?? defaultLlmBase,
   // The model reasons before it answers, and on a real diff that reasoning is thousands
   // of characters. The budget has to hold the reasoning and the answer both: with 4096
   // the reasoning took all of it and the answer never came.

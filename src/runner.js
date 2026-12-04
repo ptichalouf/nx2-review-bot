@@ -58,6 +58,8 @@ export class Runner {
     const context = { fileList: files.map((f) => ({ file: f.path, additions: 0, deletions: 0 })) };
     const answer = await reviewDiff(text, {
       llmBases: this.config.llmBases,
+      apiKey: this.config.llmApiKey,
+      apiKeyBase: this.config.llmApiKeyBase,
       context,
       model: this.config.llmModel,
       systemPrompt: this.config.systemPrompt,
